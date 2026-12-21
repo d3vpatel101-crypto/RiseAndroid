@@ -1,0 +1,171 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12141f"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Rise: daily discipline</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#12141f;--card:#1c1f2e;--line:#30344a;--ink:#f2f1ea;--mute:#a2a6bd;--gold:#e8b84b;--red:#ff6b74;--ok:#6fd6a2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:480px;margin:auto;padding:14px}
+h1,h2,.rank{font-family:Georgia,serif;margin:0}h2{font-size:1.15rem;margin:26px 0 8px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+button,input,select{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:42px}
+button:disabled{opacity:.35}:focus-visible{outline:2px solid var(--gold)}
+.hero{width:100%;aspect-ratio:4/5;max-height:55vh;border:1px solid var(--line);border-radius:18px 18px 0 0;background:var(--card);display:grid;place-items:center;overflow:hidden;padding:0}
+.hero img{width:100%;height:100%;object-fit:cover}
+.ladder{display:flex;gap:3px;margin:6px 0 12px}.ladder i{flex:1;height:8px;background:var(--line)}.ladder i.on{background:var(--gold)}
+.row{display:flex;gap:8px;align-items:center}.between{justify-content:space-between;flex-wrap:wrap}
+.rank{font-size:1.5rem}.mute{color:var(--mute);font-size:.9rem}
+.badge{padding:4px 12px;border-radius:99px;border:1px solid currentColor;font-weight:600;font-size:.85rem}
+.item{display:flex;gap:6px;margin-bottom:8px}
+.item label{flex:1;display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0;overflow-wrap:anywhere}
+.item input[type=checkbox]{width:22px;height:22px;min-height:0;flex:none;accent-color:var(--ok)}
+.item label:has(:checked){border-color:var(--ok)}
+.item span{flex:1}.item button{padding:6px 10px}
+form{display:flex;gap:8px}form input{flex:1;min-width:0}
+.stage{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+.stage img,.thumb{width:52px;height:52px;object-fit:cover;border-radius:6px;background:var(--line);flex:none}
+.stage input{flex:1;min-width:0}.stage .row+.row{margin-top:8px;flex-wrap:wrap}
+#full{position:fixed;inset:0;background:#000;display:grid;place-items:center;z-index:9}#full img{max-width:100%;max-height:100%}
+[hidden]{display:none!important}select{width:100%}
+</style></head><body>
+<main>
+<header><h1 id="title">Rise</h1><button id="nav" data-a="nav">Settings</button></header>
+<div id="home">
+ <button class="hero" id="hero" data-a="full" aria-label="View stage image full screen"></button>
+ <div class="ladder" id="ladder"></div>
+ <div class="row between"><div><div class="rank" id="rank"></div><div class="mute" id="stageNo"></div></div><span class="badge" id="badge"></span></div>
+ <div class="row between"><strong id="streak"></strong><span class="mute" id="left"></span></div>
+ <h2>Tasks to do</h2><div data-list="tasks"></div>
+ <h2>Habits to avoid</h2><p class="mute">Tick a habit once you’ve avoided it today.</p><div data-list="avoid"></div>
+ <p class="mute" id="note"></p>
+</div>
+<div id="settings" hidden>
+ <h2>Stages, worst to best</h2><div id="stages"></div><button data-a="addStage">Add stage</button>
+ <h2>Daily tasks</h2><div data-list="tasks" data-plain></div>
+ <h2>Avoid-habits</h2><div data-list="avoid" data-plain></div>
+ <h2>A day with nothing ticked</h2>
+ <select id="forgot"><option value="drop">Drop 1 stage</option><option value="reset">Reset to Stage 1</option></select>
+ <h2>Jump to stage</h2><select id="jump"></select>
+ <h2>Backup</h2><div class="row between"><button data-a="export">Export backup</button><button data-a="import">Import backup</button></div>
+ <h2>Testing and reset</h2><div class="row between"><button data-a="end">End day now</button><button data-a="reset">Reset stats</button></div>
+</div>
+</main>
+<div id="full" hidden data-a="close"><img alt="Current stage"></div>
+<input type="file" id="pic" accept="image/*" hidden><input type="file" id="json" accept=".json,application/json" hidden>
+<script>
+const $=s=>document.querySelector(s), KEY='rise-state';
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const day=(d=new Date())=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const next=s=>{const [y,m,d]=s.split('-').map(Number);return day(new Date(y,m-1,d+1,12))};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const item=text=>({id:uid(),text,done:false});
+const fresh=()=>({stages:['Weakest','Struggling','Steady','Strong','King'].map(name=>({id:uid(),name})),level:0,streak:0,
+ tasks:[item('Exercise for 30 minutes'),item('Study or deep work')],avoid:[item('No junk food')],last:day(),touched:false,forgot:'drop',note:''});
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=S||fresh();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Could not save. Check your phone’s storage.')}};
+
+// Images live in IndexedDB, keyed by stage id
+let db;const urls={};
+const openDB=()=>new Promise((res,rej)=>{const r=indexedDB.open('rise',1);r.onupgradeneeded=()=>r.result.createObjectStore('img');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const idb=(mode,fn)=>new Promise((res,rej)=>{const t=db.transaction('img',mode),r=fn(t.objectStore('img'));t.oncomplete=()=>res(r.result);t.onerror=t.onabort=()=>rej(t.error)});
+async function loadImages(){for(const k in urls){URL.revokeObjectURL(urls[k]);delete urls[k]}
+ for(const s of S.stages){const b=db&&await idb('readonly',o=>o.get(s.id));if(b)urls[s.id]=URL.createObjectURL(b)}}
+
+// Day evaluation
+function judge(forgot){
+ if(!S.tasks.length&&!S.avoid.length)return;
+ const broke=S.avoid.some(i=>!i.done), missed=S.tasks.some(i=>!i.done);
+ if(forgot?S.forgot==='reset':broke){S.level=0;S.streak=0;S.note=forgot?'Forgotten day: back to Stage 1.':'A red line was crossed: back to Stage 1.'}
+ else if(forgot||missed){S.level=Math.max(0,S.level-1);S.streak=0;S.note=forgot?'Forgotten day: down 1 stage.':'Tasks missed: down 1 stage.'}
+ else{S.level=Math.min(S.stages.length-1,S.level+1);S.streak++;S.note='Perfect day: up 1 stage.'}
+}
+const clear=()=>{[...S.tasks,...S.avoid].forEach(i=>i.done=false);S.touched=false};
+function check(){
+ const today=day();if(today<=S.last)return false; // also ignores a clock set backwards
+ while(S.last<today){judge(!S.touched);clear();S.last=next(S.last)}
+ save();render();return true;
+}
+function clock(){
+ check();const n=new Date(),m=Math.ceil((new Date(n.getFullYear(),n.getMonth(),n.getDate()+1)-n)/60000);
+ $('#left').textContent=`${String(Math.floor(m/60)).padStart(2,'0')}h ${String(m%60).padStart(2,'0')}m left today`;
+}
+
+function render(){
+ const s=S.stages[S.level],img=urls[s.id];
+ $('#hero').innerHTML=img?`<img src="${img}" alt="${esc(s.name)}">`:'<span class="mute">Add this stage’s image in Settings</span>';
+ $('#ladder').innerHTML=S.stages.map((_,i)=>`<i class="${i<=S.level?'on':''}"></i>`).join('');
+ $('#rank').textContent=s.name;$('#stageNo').textContent=`Stage ${S.level+1} / ${S.stages.length}`;
+ $('#streak').textContent=`${S.streak}-day streak`;$('#note').textContent=S.note;
+ const [text,c]=S.avoid.some(i=>!i.done)?['Avoid Rule Unchecked!','red']:S.tasks.some(i=>!i.done)?['Tasks Left','gold']:['All Safe','ok'];
+ $('#badge').textContent=text;$('#badge').style.color=`var(--${c})`;
+ document.querySelectorAll('[data-list]').forEach(el=>{const k=el.dataset.list,plain='plain' in el.dataset;
+  el.innerHTML=S[k].map(i=>`<div class="item" data-k="${k}" data-id="${i.id}"><label>${plain?'':`<input type="checkbox" ${i.done?'checked':''}>`}<span>${esc(i.text)}</span></label><button data-a="edit" aria-label="Rename">✎</button><button data-a="del" aria-label="Delete">✕</button></div>`).join('')
+  +`<form data-k="${k}"><input placeholder="${k==='tasks'?'New task':'Habit to avoid'}" maxlength="120" required><button>Add</button></form>`});
+ $('#stages').innerHTML=S.stages.map((t,i)=>`<div class="stage" data-id="${t.id}"><div class="row">${urls[t.id]?`<img src="${urls[t.id]}" alt="">`:'<span class="thumb"></span>'}<input value="${esc(t.name)}" aria-label="Stage ${i+1} name"></div>
+  <div class="row"><span class="mute">Stage ${i+1}</span><button data-a="pic">${urls[t.id]?'Replace':'Upload'} image</button><button data-a="up" ${i?'':'disabled'} aria-label="Move toward worst">↑</button><button data-a="down" ${i<S.stages.length-1?'':'disabled'} aria-label="Move toward best">↓</button><button data-a="delStage" ${S.stages.length>1?'':'disabled'}>Delete</button></div></div>`).join('');
+ $('#forgot').value=S.forgot;
+ $('#jump').innerHTML=S.stages.map((t,i)=>`<option value="${i}">${i+1}. ${esc(t.name)}</option>`).join('');$('#jump').value=S.level;
+}
+const commit=()=>{save();render()};
+
+let picking;
+const toData=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
+async function exportData(){
+ const images={};for(const s of S.stages){const b=await idb('readonly',o=>o.get(s.id));if(b)images[s.id]=await toData(b)}
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({state:S,images})],{type:'application/json'}));
+ a.download=`rise-backup-${day()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}
+async function importData(file){
+ try{const d=JSON.parse(await file.text()),n=d.state,ok=a=>Array.isArray(a)&&a.every(i=>i&&/^\w+$/.test(i.id));
+  if(!n||!ok(n.stages)||!n.stages.length||!ok(n.tasks)||!ok(n.avoid)||!/^\d{4}-\d\d-\d\d$/.test(n.last))throw 0;
+  if(!confirm('Replace everything with this backup?'))return;
+  const blobs=[];for(const [id,u] of Object.entries(d.images||{}))if(u.startsWith('data:image/'))blobs.push([id,await (await fetch(u)).blob()]);
+  for(const [id,b] of blobs)await idb('readwrite',o=>o.put(b,id));
+  S={...fresh(),...n};S.level=Math.min(Math.max(0,S.level|0),S.stages.length-1);S.streak=Math.max(0,S.streak|0);
+  await loadImages();save();check();render();
+ }catch(e){alert('That file isn’t a valid Rise backup.')}
+}
+
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;
+ if(a==='close'){$('#full').hidden=true;return}
+ if(check())return; // the day just changed: don't apply a stale tap
+ if(a==='nav'){const open=$('#settings').hidden;$('#settings').hidden=!open;$('#home').hidden=open;b.textContent=open?'Done':'Settings';$('#title').textContent=open?'Settings':'Rise';scrollTo(0,0);return}
+ if(a==='full'){const u=urls[S.stages[S.level].id];if(u){$('#full img').src=u;$('#full').hidden=false}return}
+ const row=b.closest('[data-id]'),id=row&&row.dataset.id,k=row&&row.dataset.k;
+ if(a==='edit'){const i=S[k].find(x=>x.id===id),t=prompt('Rename',i.text);if(t&&t.trim())i.text=t.trim()}
+ if(a==='del'){if(!confirm('Delete this item?'))return;S[k]=S[k].filter(x=>x.id!==id)}
+ const n=S.stages.findIndex(x=>x.id===id);
+ if(a==='pic'){picking=id;$('#pic').click();return}
+ if(a==='addStage')S.stages.push({id:uid(),name:'New stage'});
+ if(a==='up'||a==='down'){const j=n+(a==='up'?-1:1);[S.stages[n],S.stages[j]]=[S.stages[j],S.stages[n]]}
+ if(a==='delStage'){if(!confirm('Delete this stage and its image?'))return;S.stages.splice(n,1);if(n<S.level||S.level>=S.stages.length)S.level--;await idb('readwrite',o=>o.delete(id));await loadImages()}
+ if(a==='export'){exportData();return}
+ if(a==='import'){$('#json').click();return}
+ if(a==='end'){if(!confirm('Judge today’s ticks now and clear them?'))return;judge(false);clear()}
+ if(a==='reset'){if(!confirm('Reset to Stage 1 with a 0 streak?'))return;S.level=0;S.streak=0;S.note='';clear()}
+ commit();
+});
+document.addEventListener('change',async e=>{
+ const t=e.target;
+ if(t.id==='json'){if(t.files[0])await importData(t.files[0]);t.value='';return}
+ if(t.id==='pic'){const f=t.files[0];t.value='';if(f){try{await idb('readwrite',o=>o.put(f,picking));await loadImages();render()}catch(x){alert('Could not save that image. Free some storage and try again.')}}return}
+ if(check())return;
+ if(t.type==='checkbox'){const r=t.closest('[data-id]');S[r.dataset.k].find(x=>x.id===r.dataset.id).done=t.checked;S.touched=true;commit()}
+ else if(t.id==='forgot'){S.forgot=t.value;save()}
+ else if(t.id==='jump'){S.level=+t.value;commit()}
+ else if(t.closest('.stage')){const s=S.stages.find(x=>x.id===t.closest('.stage').dataset.id);s.name=t.value.trim()||s.name;save()}
+});
+document.addEventListener('submit',e=>{e.preventDefault();const k=e.target.dataset.k,v=e.target.querySelector('input').value.trim();check();if(v){S[k].push(item(v));commit()}});
+addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){S=JSON.parse(e.newValue);loadImages().then(render)}});
+
+(async()=>{
+ try{db=await openDB();await loadImages()}catch(e){alert('Image storage is unavailable. Don’t use private browsing.')}
+ save();render();clock();setInterval(clock,1000);
+ ['focus','pageshow'].forEach(n=>addEventListener(n,clock));document.addEventListener('visibilitychange',clock);
+ navigator.storage?.persist?.();
+ if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+})();
+</script></body></html>
