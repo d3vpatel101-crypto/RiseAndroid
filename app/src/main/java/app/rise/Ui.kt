@@ -30,11 +30,16 @@ class RiseModel(app: Application) : AndroidViewModel(app) {
     val stages = repo.dao.stagesFlow()
     val logs = repo.dao.logs()
 
-    fun refresh() = run { }
+    fun refreshState() {
+        viewModelScope.launch {
+            repo.sync()
+            refreshWidgets(getApplication<Application>())
+        }
+    }
     fun run(block: suspend Repo.() -> Unit) {
         viewModelScope.launch {
             repo.block()
-            app.rise.refresh(getApplication<Application>())
+            refreshWidgets(getApplication<Application>())
         }
     }
 }
@@ -67,13 +72,13 @@ fun Screen(m: RiseModel) {
         }
     }
     LifecycleResumeEffect(Unit) {
-        m.refresh()
+        m.refreshState()
         onPauseOrDispose { }
     }
     LaunchedEffect(state?.last) {
         while (true) {
             minutes = (midnight() - System.currentTimeMillis()) / 60000
-            if (state?.last?.let { it < java.time.LocalDate.now().toString() } == true) m.refresh()
+            if (state?.last?.let { it < java.time.LocalDate.now().toString() } == true) m.refreshState()
             delay(1000)
         }
     }
@@ -95,13 +100,13 @@ fun Screen(m: RiseModel) {
                     item { Text(if (avoid) "Habits to avoid (tick = avoided)" else "Tasks to do", style = MaterialTheme.typography.titleMedium) }
                     items(items.filter { it.avoid == avoid }, key = { it.id }) { item ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(item.done, { done -> m.run { act { st -> put(item.copy(done = done)); put(st.copy(touched = true)) } } })
+                            Checkbox(item.done, { done -> m.run { act { st -> putItem(item.copy(done = done)); putState(st.copy(touched = true)) } } })
                             Text(item.text, Modifier.weight(1f))
-                            TextButton({ edit = item.text to { t -> m.run { act { put(item.copy(text = t)) } } } }) { Text("Edit") }
-                            TextButton({ m.run { act { delete(item) } } }) { Text("Delete") }
+                            TextButton({ edit = item.text to { t -> m.run { act { putItem(item.copy(text = t)) } } } }) { Text("Edit") }
+                            TextButton({ m.run { act { deleteItem(item) } } }) { Text("Delete") }
                         }
                     }
-                    item { OutlinedButton({ edit = "" to { t -> m.run { act { put(Item(text = t, avoid = avoid)) } } } }) { Text("Add") } }
+                    item { OutlinedButton({ edit = "" to { t -> m.run { act { putItem(Item(text = t, avoid = avoid)) } } } }) { Text("Add") } }
                 }
             }
             "History" -> items(logs, key = { it.id }) {
@@ -115,21 +120,21 @@ fun Screen(m: RiseModel) {
                             StageImage(stage, Modifier.size(72.dp))
                             Row(Modifier.horizontalScroll(rememberScrollState())) {
                                 TextButton({ pickingId = stage.id; picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }) { Text("Image") }
-                                TextButton({ edit = stage.name to { t -> m.run { act { put(stage.copy(name = t)) } } } }) { Text("Rename") }
+                                TextButton({ edit = stage.name to { t -> m.run { act { putStage(stage.copy(name = t)) } } } }) { Text("Rename") }
                                 TextButton({
                                     m.run { act { val other = stages().getOrNull(stage.pos - 1) ?: return@act
-                                        put(other.copy(pos = stage.pos)); put(stage.copy(pos = other.pos)) } }
+                                        putStage(other.copy(pos = stage.pos)); putStage(stage.copy(pos = other.pos)) } }
                                 }) { Text("Move down rank") }
-                                TextButton({ m.run { act { put(it.copy(level = stage.pos)) } } }) { Text("Set current") }
+                                TextButton({ m.run { act { putState(it.copy(level = stage.pos)) } } }) { Text("Set current") }
                                 TextButton({ m.run { deleteStage(stage) } }) { Text("Delete") }
                             }
                         }
                     }
                 }
                 item {
-                    Button({ m.run { act { put(Stage(pos = stages().size, name = "New stage")) } } }) { Text("Add stage") }
-                    Toggle("Forgotten day = hard reset", s.hardOnForgot) { v -> m.run { act { put(it.copy(hardOnForgot = v)) } } }
-                    Toggle("Missed task: streak −1 instead of reset", s.decayStreak) { v -> m.run { act { put(it.copy(decayStreak = v)) } } }
+                    Button({ m.run { act { putStage(Stage(pos = stages().size, name = "New stage")) } } }) { Text("Add stage") }
+                    Toggle("Forgotten day = hard reset", s.hardOnForgot) { v -> m.run { act { putState(it.copy(hardOnForgot = v)) } } }
+                    Toggle("Missed task: streak −1 instead of reset", s.decayStreak) { v -> m.run { act { putState(it.copy(decayStreak = v)) } } }
                     OutlinedButton({ m.run { simulate() } }) { Text("Simulate next day (test)") }
                 }
             }

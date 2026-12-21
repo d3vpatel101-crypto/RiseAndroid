@@ -24,7 +24,7 @@ class App : Application() {
 fun midnight(): Long = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
 /** Catch up, redraw widgets, set the next midnight alarm. */
-suspend fun refresh(c: Context) {
+suspend fun refreshWidgets(c: Context) {
     val repo = (c.applicationContext as App).repo
     repo.sync()
     val s = repo.dao.state() ?: return
@@ -60,7 +60,7 @@ fun risk(items: List<Item>) = when {
 
 private fun BroadcastReceiver.background(c: Context) {
     val pending = goAsync()
-    CoroutineScope(Dispatchers.IO).launch { try { refresh(c) } finally { pending.finish() } }
+    CoroutineScope(Dispatchers.IO).launch { try { refreshWidgets(c) } finally { pending.finish() } }
 }
 
 class Events : BroadcastReceiver() {
@@ -75,7 +75,7 @@ class Widget : AppWidgetProvider() {
 
 class Check(c: Context, p: WorkerParameters) : CoroutineWorker(c, p) {
     override suspend fun doWork(): Result {
-        refresh(applicationContext)
+        refreshWidgets(applicationContext)
         return Result.success()
     }
 }

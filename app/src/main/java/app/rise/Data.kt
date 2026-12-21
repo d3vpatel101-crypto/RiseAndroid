@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.*
 import android.net.Uri
 import androidx.room.*
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -20,16 +21,16 @@ import java.time.LocalDate
 @Dao interface RiseDao {
     @Query("SELECT * FROM State") fun stateFlow(): Flow<State?>
     @Query("SELECT * FROM State") suspend fun state(): State?
-    @Upsert suspend fun put(s: State)
+    @Upsert suspend fun putState(s: State)
     @Query("SELECT * FROM Item ORDER BY id") fun itemsFlow(): Flow<List<Item>>
     @Query("SELECT * FROM Item") suspend fun items(): List<Item>
-    @Upsert suspend fun put(i: Item)
-    @Delete suspend fun delete(i: Item)
+    @Upsert suspend fun putItem(i: Item)
+    @Delete suspend fun deleteItem(i: Item)
     @Query("UPDATE Item SET done = 0") suspend fun clear()
     @Query("SELECT * FROM Stage ORDER BY pos") fun stagesFlow(): Flow<List<Stage>>
     @Query("SELECT * FROM Stage ORDER BY pos") suspend fun stages(): List<Stage>
-    @Upsert suspend fun put(s: Stage)
-    @Delete suspend fun delete(s: Stage)
+    @Upsert suspend fun putStage(s: Stage)
+    @Delete suspend fun deleteStage(s: Stage)
     @Query("SELECT * FROM Log ORDER BY id DESC") fun logs(): Flow<List<Log>>
     @Insert suspend fun add(l: Log)
 }
@@ -47,10 +48,10 @@ class Repo(private val context: Context, private val db: Db) {
     suspend fun sync(): Boolean = db.withTransaction {
         val today = LocalDate.now()
         var s = dao.state() ?: State(last = today.toString()).also { first ->
-            dao.put(first)
-            listOf("Weakest", "Struggling", "Steady", "Strong", "King").forEachIndexed { i, n -> dao.put(Stage(pos = i, name = n)) }
-            dao.put(Item(text = "Exercise", avoid = false))
-            dao.put(Item(text = "No junk food", avoid = true))
+            dao.putState(first)
+            listOf("Weakest", "Struggling", "Steady", "Strong", "King").forEachIndexed { i, n -> dao.putStage(Stage(pos = i, name = n)) }
+            dao.putItem(Item(text = "Exercise", avoid = false))
+            dao.putItem(Item(text = "No junk food", avoid = true))
         }
         var date = LocalDate.parse(s.last)
         val changed = date < today
@@ -58,7 +59,7 @@ class Repo(private val context: Context, private val db: Db) {
             s = judge(s, date.toString())
             date = date.plusDays(1)
             s = s.copy(last = date.toString())
-            dao.put(s)
+            dao.putState(s)
         }
         changed
     }
@@ -90,15 +91,15 @@ class Repo(private val context: Context, private val db: Db) {
         db.withTransaction { dao.block(checkNotNull(dao.state())) }
     }
 
-    suspend fun simulate() = act { s -> put(judge(s, "${s.last} (test)")) }
+    suspend fun simulate() = act { s -> putState(judge(s, "${s.last} (test)")) }
 
     suspend fun deleteStage(stage: Stage) = act { s ->
         val all = stages()
         if (all.size < 2) return@act
-        delete(stage)
-        all.filter { it.id != stage.id }.forEachIndexed { i, x -> put(x.copy(pos = i)) }
+        this.deleteStage(stage)
+        all.filter { it.id != stage.id }.forEachIndexed { i, x -> putStage(x.copy(pos = i)) }
         val level = if (stage.pos < s.level) s.level - 1 else s.level
-        put(s.copy(level = level.coerceAtMost(all.size - 2)))
+        putState(s.copy(level = level.coerceAtMost(all.size - 2)))
         listOf(false, true).forEach { imageFile(context, stage.id, it).delete() }
     }
 
@@ -106,7 +107,7 @@ class Repo(private val context: Context, private val db: Db) {
         runCatching {
             save(uri, imageFile(context, stage.id), 1080)
             save(uri, imageFile(context, stage.id, true), 360)
-            dao.put(stage.copy(version = stage.version + 1))
+            dao.putStage(stage.copy(version = stage.version + 1))
         }.isSuccess
     }
 
