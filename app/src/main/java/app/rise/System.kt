@@ -40,7 +40,7 @@ suspend fun refreshWidgets(c: Context) {
         if (bitmap != null) v.setImageViewBitmap(R.id.img, bitmap) else v.setImageViewResource(R.id.img, R.drawable.ic)
         v.setTextViewText(R.id.info, "Stage ${s.level + 1}/${stages.size}  🔥 ${s.streak}")
         v.setTextViewText(R.id.risk, risk(items))
-        v.setChronometer(R.id.left, SystemClock.elapsedRealtime() + midnight() - System.currentTimeMillis(), "%s left", true)
+        v.setChronometer(R.id.left, android.os.SystemClock.elapsedRealtime() + (midnight() - java.lang.System.currentTimeMillis()), "%s left", true)
         v.setChronometerCountDown(R.id.left, true)
         v.setOnClickPendingIntent(R.id.root, open)
         manager.updateAppWidget(id, v)
